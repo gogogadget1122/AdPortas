@@ -1,0 +1,7 @@
+# Your own battles and chats. Never share these.
+recordings/
+private/
+keep.pid
+.claude/settings.local.json
+
+release/

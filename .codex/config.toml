@@ -1,0 +1,2 @@
+# Codex can search the web without asking guard.js, so the search is off in this folder. Without this line guard.js hides the game chat.
+web_search = "disabled"

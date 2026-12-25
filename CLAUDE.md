@@ -1,0 +1,2 @@
+@AGENTS.md
+@TACTICS.md

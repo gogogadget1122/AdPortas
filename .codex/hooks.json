@@ -1,0 +1,11 @@
+{
+  "description": "Ad Portas: locks an AI that commands an army to battle commands (guard.js)",
+  "hooks": {
+    "PreToolUse": [
+      { "hooks": [{ "type": "command", "command": "node guard.js", "timeout": 30 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node guard.js", "timeout": 30 }] }
+    ]
+  }
+}

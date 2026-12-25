@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Battle replay</title>
+<!-- lib/replay.js puts the recording of a battle into this page. It works offline and loads nothing. -->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f7f6f3; --card: #fff; --ink: #1d1c1a; --soft: #66635d; --line: #dedbd4;
+  --ai: #257de0; --man: #f47230;
+  --land: 235,231,220; /* bare numbers, because paintGround() calculates with them */
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #171715; --card: #211f1d; --ink: #eeebe4; --soft: #a5a198; --line: #3a3733; --land: 54,51,46; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 1280px; margin: auto; padding: 20px 16px 40px; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+p { margin: 4px 0; }
+.soft { color: var(--soft); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; margin-top: 14px; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+.tiles { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.tile { flex: 1 1 170px; }
+.tile b { display: block; font-size: 24px; font-weight: 600; }
+
+#map { width: 100%; display: block; border-radius: 6px; touch-action: none; }
+#men { width: 100%; height: 90px; display: block; cursor: pointer; }
+.men-title { margin-top: 14px; }
+.key { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+.key.man { background: var(--man); margin-left: 0; }
+.key.ai { background: var(--ai); }
+#say { min-height: 22px; font-style: italic; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+button, select {
+  font: inherit; color: inherit; background: var(--card);
+  border: 1px solid var(--line); border-radius: 7px; padding: 5px 11px; cursor: pointer;
+}
+button:focus-visible, select:focus-visible, input:focus-visible, li:focus-visible {
+  outline: 2px solid var(--ai); outline-offset: 1px;
+}
+input[type=range] { flex: 1; min-width: 140px; accent-color: var(--ai); }
+#time { font-variant-numeric: tabular-nums; min-width: 96px; }
+
+#events { list-style: none; margin: 0; padding: 0; height: 560px; overflow: auto; font-size: 13.5px; }
+#events li {
+  padding: 5px 6px; border-left: 3px solid var(--line); margin-bottom: 3px; cursor: pointer; overflow-wrap: anywhere;
+}
+#events li.now { background: color-mix(in srgb, var(--soft) 16%, transparent); }
+#events li.ai { border-color: var(--ai); }
+#events li.man { border-color: var(--man); }
+#events li.alarm { border-color: var(--soft); }
+#events time { color: var(--soft); font-variant-numeric: tabular-nums; margin-right: 6px; }
+
+#tip {
+  position: fixed; pointer-events: none; display: none; z-index: 5; max-width: 260px;
+  background: var(--ink); color: var(--bg); padding: 6px 9px; border-radius: 6px; font-size: 13px;
+}
+.wrap { overflow-x: auto; margin-top: 16px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p class="soft" id="subtitle"></p>
+  <div class="tiles" id="tiles"></div>
+  <div class="grid">
+    <section class="card">
+      <canvas id="map" aria-label="Map of the battle at the chosen moment"></canvas>
+      <div class="bar">
+        <button id="play">Play</button>
+        <select id="rate" aria-label="Replay speed">
+          <option value="5">5x</option>
+          <option value="15" selected>15x</option>
+          <option value="40">40x</option>
+        </select>
+        <input id="slider" type="range" min="0" value="0" aria-label="Moment in the battle">
+        <span id="time"></span>
+      </div>
+      <div class="bar">
+        <label><input type="checkbox" id="fog"> Only what the AI could see</label>
+        <label><input type="checkbox" id="march"> Include the march out of camp</label>
+      </div>
+      <p id="say"></p>
+      <p class="soft">
+        <span class="key man"></span>You
+        <span class="key ai"></span><span id="ai-name"></span>
+        &nbsp; ring = fighting, faded = running away, dashed outline = hidden from the other side
+      </p>
+      <h2 class="men-title">Men left</h2>
+      <canvas id="men" aria-label="Men left in each army over time"></canvas>
+    </section>
+    <aside class="card">
+      <h2>What happened</h2>
+      <div class="bar">
+        <select id="filter" aria-label="Which events to list">
+          <option value="all">Everything</option>
+          <option value="alarm">What the AI noticed</option>
+          <option value="ai">The AI's orders</option>
+          <option value="man">Your orders</option>
+        </select>
+      </div>
+      <ul id="events"></ul>
+    </aside>
+  </div>
+  <section class="card wrap">
+    <h2>How fast the AI caught on to each of your legions</h2>
+    <table id="warnings"></table>
+    <p class="soft">"First warning" is the first alarm that named the legion. A dash means it never happened.</p>
+  </section>
+</main>
+<div id="tip" role="status"></div>
+
+<script>
+const DATA = /*DATA*/null;
+
+// ---- helpers
+
+const element = id => document.getElementById(id);
+const cssValue = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const escapeHtml = text => String(text).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const plural = (count, word) => `${count} ${word}${count > 1 ? 's' : ''}`;
+const readable = name => String(name || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); // heavyInfantry -> heavy infantry
+
+// Minutes and seconds since the armies could be commanded. Negative during the march out of camp.
+function clock(time) {
+  const seconds = Math.round(time - startTime);
+  const rest = Math.abs(seconds);
+  return `${seconds < 0 ? '-' : ''}${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, '0')}`;
+}
+
+// ---- the recording. The mod keeps it small: numbers in fixed places, and only what changed since the last frame.
+
+const FIGHTING = 1, ROUTING = 2, HIDDEN = 4, GONE = 16;
+const isAi = key => Math.floor(key / 1000) === DATA.ai; // a unit's key is its team * 1000 + its number
+
+const units = new Map(DATA.units.map(([key, legion, type, max]) => [key, { key, isAi: isAi(key), legion, type, max }]));
+const humanUnits = [...units.values()].filter(unit => !unit.isAi);
+
+const frames = [];
+let current = new Map();
+for (const [time, active, ...changes] of DATA.frames) {
+  current = new Map(current);
+  for (let i = 0; i < changes.length; i += 7) {
+    const [key, x, y, rotation, men, stamina, flags] = changes.slice(i, i + 7);
+    if (flags & GONE) current.delete(key);
+    else current.set(key, { x: x / 20, y: y / 20, rotation: rotation * 10, men, stamina, flags });
+  }
+  frames.push({ time: time / 10, active: !!active, units: current });
+}
+const startFrame = frames.find(frame => frame.active) || frames[0];
+const startIndex = frames.indexOf(startFrame);
+const startTime = startFrame.time;
+const lastIndex = frames.length - 1;
+
+function countMen(frame, ofAi) {
+  let men = 0;
+  for (const [key, unit] of frame.units) {
+    if (isAi(key) === ofAi) men += unit.men;
+  }
+  return men;
+}
+
+// ---- the head of the page
+
+const aiName = DATA.as === 'the AI' ? 'AI' : DATA.as;
+
+function factionName(ofAi) {
+  const name = readable(DATA.factions?.[ofAi ? DATA.ai : 1 - DATA.ai]);
+  return name && name[0].toUpperCase() + name.slice(1);
+}
+
+function resultText() {
+  if (!DATA.winner) return DATA.reason || 'No winner reported';
+  return (DATA.winner === 'ai' ? 'The AI won' : 'You won') + (DATA.reason ? ` (${DATA.reason})` : '');
+}
+
+function showHead() {
+  element('title').textContent = 'You against ' + DATA.as;
+  const armies = factionName(false) && `You led ${factionName(false)}, the AI led ${factionName(true)}`;
+  element('subtitle').textContent = [DATA.day, armies, resultText()].filter(Boolean).join('  |  ');
+  element('ai-name').textContent = aiName;
+
+  const { thinkReal, reactGame, slowest, orders, decisions } = DATA.stats;
+  const seconds = value => value === null || value === undefined ? '-' : `${value} s`;
+  const tiles = [
+    ['Thinking before an order', seconds(thinkReal), 'typical, in real seconds'],
+    ['From warning to next order', seconds(reactGame), 'typical, in game seconds'],
+    slowest
+      ? ['Slowest answer to a warning', `${Math.round(slowest.game)} s`, `at ${clock(slowest.t)}`]
+      : ['Slowest answer to a warning', '-', 'in game seconds'],
+    ['Orders given', orders, `in ${decisions} decisions`],
+  ];
+  element('tiles').innerHTML = tiles.map(([title, value, note]) => `
+    <div class="card tile"><span class="soft">${title}</span><b>${value}</b><span class="soft">${note}</span></div>`).join('');
+}
+
+// ---- events: { time, kind, text, say }. kind is man (the human), ai or alarm (what the AI was told).
+
+// The game records the human's orders unit by unit. Those of one legion within two seconds count as one order.
+function humanOrders() {
+  const groups = new Map();
+  for (const [time, key, x, y, target] of DATA.orders) {
+    const unit = units.get(key);
+    if (!unit || unit.isAi) continue;
+    const id = `${Math.round(time / 20)}|${unit.legion}`;
+    if (!groups.has(id)) groups.set(id, { time: time / 10, legion: unit.legion, count: 0, x: 0, y: 0, targets: new Map() });
+    const group = groups.get(id);
+    group.count++;
+    group.x += x / 20;
+    group.y += y / 20;
+    if (target >= 0) {
+      const legion = units.get(target)?.legion;
+      group.targets.set(legion, (group.targets.get(legion) || 0) + 1);
+    }
+  }
+  return [...groups.values()].map(({ time, legion, count, x, y, targets }) => {
+    const [target, attackers] = [...targets].sort((a, b) => b[1] - a[1])[0] || [];
+    const what = attackers * 2 > count
+      ? `sent at the AI's legion ${target}`
+      : `ordered to ${(x / count).toFixed(0)}, ${(y / count).toFixed(0)}`;
+    return { time, kind: 'man', text: `Your legion ${legion}: ${plural(count, 'unit')} ${what}` };
+  });
+}
+
+function aiEvents() {
+  const found = [];
+  for (const { orders, alarms, say, ot, t1 } of DATA.log) {
+    for (const text of orders || []) found.push({ time: ot, kind: 'ai', text });
+    for (const [time, , , text] of alarms || []) found.push({ time, kind: 'alarm', text });
+    if (say) found.push({ time: ot ?? t1, kind: 'ai', say: true, text: `"${say}"` });
+  }
+  return found;
+}
+
+const humanTalk = (DATA.talk || []).map(([time, text]) => ({ time: time / 10, kind: 'man', say: true, text: `"${text}"` }));
+const events = [...humanOrders(), ...aiEvents(), ...humanTalk].sort((a, b) => a.time - b.time);
+
+// First sight, first warning and first order for each of the human's legions.
+function showWarnings() {
+  const cell = time => `<td>${time === undefined ? '-' : clock(time)}</td>`;
+  const legions = [...new Set(humanUnits.map(unit => unit.legion))].sort((a, b) => a - b);
+  const rows = legions.map(legion => {
+    const keys = humanUnits.filter(unit => unit.legion === legion).map(unit => unit.key);
+    const namesLegion = event => new RegExp(`\\bE${legion}\\b`).test(event.text);
+    const firstTime = test => frames.find(frame => frame.active && keys.some(key => {
+      const unit = frame.units.get(key);
+      return unit && test(unit);
+    }))?.time;
+    return `<tr><td>Legion ${legion} (${plural(keys.length, 'unit')})</td>`
+      + cell(firstTime(unit => !(unit.flags & HIDDEN)))
+      + cell(events.find(event => event.kind === 'alarm' && namesLegion(event))?.time)
+      + cell(events.find(event => event.kind === 'ai' && !event.say && namesLegion(event))?.time)
+      + cell(firstTime(unit => unit.flags & FIGHTING)) + '</tr>';
+  });
+  element('warnings').innerHTML = '<tr><th>Your legion</th><th>First seen</th><th>First warning</th>'
+    + '<th>First order against it</th><th>First fighting</th></tr>' + rows.join('');
+}
+
+// ---- the map
+
+const mapCanvas = element('map');
+const mapContext = mapCanvas.getContext('2d');
+let groundPicture = null;
+let drawnUnits = []; // what is on the map now, for the tooltip
+
+// The moment shown: a frame, and how far (0 to 1) it is on the way to the next one.
+let frameIndex = startIndex;
+let fraction = 0;
+let isPlaying = false;
+
+// The part of the field where units were, with some room around it. Units that ran away do not count.
+function findBattlefield() {
+  const area = { left: 1e9, right: -1e9, bottom: 1e9, top: -1e9 };
+  for (const frame of frames.filter(frame => frame.active)) {
+    for (const unit of frame.units.values()) {
+      if (unit.flags & ROUTING) continue;
+      area.left = Math.min(area.left, unit.x);
+      area.right = Math.max(area.right, unit.x);
+      area.bottom = Math.min(area.bottom, unit.y);
+      area.top = Math.max(area.top, unit.y);
+    }
+  }
+  const room = 4;
+  return { left: area.left - room, right: area.right + room, bottom: area.bottom - room, top: area.top + room };
+}
+const field = findBattlefield();
+
+// Paints the ground once: higher is lighter, water blue, forest green, city grey.
+function paintGround() {
+  if (!DATA.ground) return;
+  const size = DATA.ground.res;
+  const bytes = Uint8Array.from(atob(DATA.ground.rgba), c => c.charCodeAt(0)); // red = city, green = forest, blue = water, alpha = height
+  let lowest = 255;
+  let highest = 0;
+  for (let i = 3; i < bytes.length; i += 4) {
+    lowest = Math.min(lowest, bytes[i]);
+    highest = Math.max(highest, bytes[i]);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(size, size);
+  const landColour = cssValue('--land').split(',').map(Number);
+  const tint = (colour, factors) => colour.map((value, i) => value * factors[i]);
+  for (let row = 0; row < size; row++) {
+    for (let column = 0; column < size; column++) {
+      const [city, forest, water, height] = bytes.subarray(4 * (row * size + column));
+      const light = 0.82 + 0.3 * (height - lowest) / (highest - lowest || 1);
+      let colour = landColour.map(value => value * light);
+      if (water > 10) colour = tint(colour, [0.62, 0.8, 1.12]);
+      else if (forest > 10) colour = tint(colour, [0.76, 0.9, 0.68]);
+      if (city === 255) colour = tint(colour, [0.72, 0.7, 0.7]);
+      const target = 4 * ((size - 1 - row) * size + column); // the recording starts in the south, a picture at the top
+      image.data.set([...colour.map(value => Math.min(255, value)), 255], target);
+    }
+  }
+  context.putImageData(image, 0, 0);
+  groundPicture = canvas;
+}
+
+// Makes a canvas sharp on every screen. Afterwards one unit of drawing is one pixel of the page.
+function fitCanvas(canvas, context, width, height) {
+  const density = devicePixelRatio || 1;
+  const wide = Math.round(width * density);
+  const high = Math.round(height * density);
+  if (canvas.width !== wide || canvas.height !== high) {
+    canvas.width = wide;
+    canvas.height = high;
+    canvas.style.height = `${height}px`;
+  }
+  context.setTransform(density, 0, 0, density, 0, 0);
+}
+
+function draw() {
+  const frame = frames[frameIndex];
+  const next = frames[Math.min(frameIndex + 1, lastIndex)];
+  const time = frame.time + (next.time - frame.time) * fraction;
+  drawMap(frame, next);
+  drawMen(time);
+  element('time').textContent = clock(time);
+  element('slider').value = frameIndex;
+  const line = events.findLast(event => event.say && event.time <= time && time - event.time < 20);
+  element('say').textContent = line ? `${line.kind === 'man' ? 'You' : aiName}: ${line.text}` : '';
+  markEvent(time);
+}
+
+function drawMap(frame, next) {
+  const fieldWidth = field.right - field.left;
+  const fieldHeight = field.top - field.bottom;
+  const width = mapCanvas.clientWidth;
+  const height = clamp(width * fieldHeight / fieldWidth, 260, 640);
+  const scale = Math.min(width / fieldWidth, height / fieldHeight);
+  const toX = x => (width - fieldWidth * scale) / 2 + (x - field.left) * scale;
+  const toY = y => (height - fieldHeight * scale) / 2 + (field.top - y) * scale;
+
+  fitCanvas(mapCanvas, mapContext, width, height);
+  mapContext.fillStyle = `rgb(${cssValue('--land')})`;
+  mapContext.fillRect(0, 0, width, height);
+  if (groundPicture) {
+    const { x0, y0, size } = DATA.ground;
+    mapContext.drawImage(groundPicture, toX(x0), toY(y0 + size), size * scale, size * scale);
+  }
+
+  const onlySeen = element('fog').checked;
+  const unitSize = Math.max(5, 0.62 * scale);
+  drawnUnits = [];
+  for (const [key, unit] of frame.units) {
+    const info = units.get(key);
+    if (onlySeen && !info.isAi && unit.flags & HIDDEN) continue;
+    const later = next.units.get(key) || unit;
+    const x = toX(unit.x + (later.x - unit.x) * fraction);
+    const y = toY(unit.y + (later.y - unit.y) * fraction);
+    drawUnit(unit, info, x, y, unitSize);
+    drawnUnits.push({ x, y, unit, info });
+  }
+}
+
+// Cavalry is a triangle, everyone else a rectangle. It gets thinner as men are lost.
+function drawUnit(unit, info, x, y, size) {
+  const context = mapContext;
+  const depth = size * 0.72 * Math.max(0.35, Math.sqrt(unit.men / (info.max || unit.men || 1)));
+  context.save();
+  context.translate(x, y);
+  context.rotate(-unit.rotation * Math.PI / 180);
+  context.globalAlpha = unit.flags & ROUTING ? 0.35 : 1;
+  context.fillStyle = cssValue(info.isAi ? '--ai' : '--man');
+  context.beginPath();
+  if (/cav/i.test(info.type)) {
+    context.moveTo(0, -size * 0.6);
+    context.lineTo(size * 0.5, depth * 0.6);
+    context.lineTo(-size * 0.5, depth * 0.6);
+    context.closePath();
+  } else {
+    context.rect(-size / 2, -depth / 2, size, depth);
+  }
+  context.fill();
+  context.strokeStyle = cssValue('--ink');
+  context.lineWidth = 1;
+  if (unit.flags & HIDDEN) {
+    context.setLineDash([2, 2]);
+    context.stroke();
+  }
+  context.restore();
+
+  if (unit.flags & FIGHTING && !(unit.flags & ROUTING)) {
+    context.strokeStyle = cssValue('--ink');
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(x, y, size * 0.72, 0, 2 * Math.PI);
+    context.stroke();
+  }
+}
+
+function showTip(event) {
+  const area = mapCanvas.getBoundingClientRect();
+  const x = event.clientX - area.left;
+  const y = event.clientY - area.top;
+  let closest = null;
+  let closestDistance = 14;
+  for (const drawn of drawnUnits) {
+    const distance = Math.hypot(drawn.x - x, drawn.y - y);
+    if (distance < closestDistance) {
+      closest = drawn;
+      closestDistance = distance;
+    }
+  }
+  if (!closest) return hideTip();
+
+  const { unit, info } = closest;
+  const lines = [
+    `<b>${info.isAi ? 'AI' : 'Your'} legion ${info.legion}</b>`,
+    escapeHtml(readable(info.type)),
+    `${unit.men} of ${info.max} men, stamina ${unit.stamina}`,
+  ];
+  if (unit.flags & ROUTING) lines.push('running away');
+  else if (unit.flags & FIGHTING) lines.push('fighting');
+  if (unit.flags & HIDDEN) lines.push(`hidden from ${info.isAi ? 'you' : 'the AI'}`);
+  const tip = element('tip');
+  tip.innerHTML = lines.join('<br>');
+  tip.style.display = 'block';
+  tip.style.left = `${Math.min(innerWidth - 200, event.clientX + 14)}px`;
+  tip.style.top = `${Math.min(innerHeight - 110, event.clientY + 14)}px`;
+}
+
+function hideTip() {
+  element('tip').style.display = 'none';
+}
+
+// ---- the chart of men left
+
+const menCanvas = element('men');
+const menContext = menCanvas.getContext('2d');
+const CHART = { height: 90, left: 4, right: 60, top: 10, bottom: 6 }; // the numbers stand in the space on the right
+const strengths = frames.filter(frame => frame.active)
+  .map(frame => ({ time: frame.time, man: countMen(frame, false), ai: countMen(frame, true) }));
+const chartWidth = () => menCanvas.clientWidth - CHART.left - CHART.right;
+
+function drawLine(points, colour, width) {
+  menContext.strokeStyle = cssValue(colour);
+  menContext.lineWidth = width;
+  menContext.lineJoin = 'round';
+  menContext.beginPath();
+  for (const [x, y] of points) menContext.lineTo(x, y);
+  menContext.stroke();
+}
+
+function drawMen(time) {
+  const width = menCanvas.clientWidth;
+  const { height, left, right, top, bottom } = CHART;
+  fitCanvas(menCanvas, menContext, width, height);
+  menContext.clearRect(0, 0, width, height);
+  if (strengths.length < 2) return;
+
+  const first = strengths[0];
+  const last = strengths[strengths.length - 1];
+  const most = Math.max(...strengths.map(strength => Math.max(strength.man, strength.ai)));
+  const toX = when => left + chartWidth() * (when - first.time) / (last.time - first.time || 1);
+  const toY = men => height - bottom - (height - top - bottom) * men / most;
+  drawLine([[left, height - bottom], [width - right, height - bottom]], '--line', 1);
+  drawLine(strengths.map(strength => [toX(strength.time), toY(strength.man)]), '--man', 2);
+  drawLine(strengths.map(strength => [toX(strength.time), toY(strength.ai)]), '--ai', 2);
+
+  // The numbers at the end of the lines. Moved apart if they would cover each other.
+  let manY = toY(last.man);
+  let aiY = toY(last.ai);
+  if (Math.abs(manY - aiY) < 14) {
+    const middle = (manY + aiY) / 2;
+    const shift = manY < aiY ? -7 : 7;
+    manY = middle + shift;
+    aiY = middle - shift;
+  }
+  menContext.fillStyle = cssValue('--ink');
+  menContext.font = '12px system-ui';
+  menContext.textBaseline = 'middle';
+  menContext.fillText(last.man.toLocaleString('en'), width - 54, clamp(manY, 8, height - 8));
+  menContext.fillText(last.ai.toLocaleString('en'), width - 54, clamp(aiY, 8, height - 8));
+
+  if (time >= first.time) drawLine([[toX(time), 2], [toX(time), height - bottom]], '--soft', 1);
+}
+
+function clickMen(event) {
+  if (strengths.length < 2) return;
+  const first = strengths[0].time;
+  const last = strengths[strengths.length - 1].time;
+  goTo(first + (last - first) * clamp((event.offsetX - CHART.left) / chartWidth(), 0, 1));
+}
+
+// ---- the list of events
+
+const eventList = element('events');
+let listed = []; // the events in the list, with their list items
+let marked = null;
+
+function labelOf(event) {
+  if (event.kind === 'alarm') return 'AI noticed: ';
+  if (event.kind === 'ai') return event.say ? 'AI says: ' : 'AI order: ';
+  return event.say ? 'You say: ' : '';
+}
+
+function showEvents() {
+  const kind = element('filter').value;
+  const chosen = events.filter(event => kind === 'all' || event.kind === kind);
+  eventList.innerHTML = chosen.map((event, i) => `<li tabindex="0" class="${event.kind}" data-index="${i}">`
+    + `<time>${clock(event.time)}</time>${labelOf(event)}${escapeHtml(event.text)}</li>`).join('')
+    || '<li>Nothing recorded.</li>';
+  listed = chosen.map((event, i) => ({ time: event.time, item: eventList.children[i] }));
+  marked = null;
+}
+
+// Marks the last event before this moment and keeps it in view, unless the reader is just using the list.
+function markEvent(time) {
+  const item = listed.findLast(entry => entry.time <= time)?.item || null;
+  if (item === marked) return;
+  marked?.classList.remove('now');
+  marked = item;
+  if (!item) return;
+  item.classList.add('now');
+  if (isPlaying || !eventList.matches(':hover')) eventList.scrollTop = item.offsetTop - eventList.offsetTop - 160;
+}
+
+function chooseEvent(event) {
+  const item = event.target.closest('li[data-index]');
+  if (item) goTo(listed[+item.dataset.index].time);
+}
+
+// ---- controls
+
+const firstIndex = () => element('march').checked ? 0 : startIndex;
+
+function setLimits() {
+  element('slider').min = firstIndex();
+  element('slider').max = lastIndex;
+  frameIndex = Math.max(frameIndex, firstIndex());
+}
+
+function goTo(time) {
+  const next = frames.findIndex(frame => frame.time > time);
+  frameIndex = next < 0 ? lastIndex : Math.max(0, next - 1);
+  fraction = 0;
+  setLimits();
+  draw();
+}
+
+let lastStep = 0;
+
+function setPlaying(playing) {
+  isPlaying = playing;
+  element('play').textContent = playing ? 'Pause' : 'Play';
+  if (!playing) return;
+  lastStep = performance.now();
+  requestAnimationFrame(playStep);
+}
+
+function playStep(now) {
+  if (!isPlaying) return;
+  // At most a tenth of a second at once, so that the battle does not jump after the page was in the background.
+  let seconds = Math.min(0.1, (now - lastStep) / 1000) * element('rate').value;
+  lastStep = now;
+  while (seconds > 0 && frameIndex < lastIndex) {
+    const length = frames[frameIndex + 1].time - frames[frameIndex].time || 0.01;
+    const left = (1 - fraction) * length;
+    if (seconds < left) {
+      fraction += seconds / length;
+      break;
+    }
+    seconds -= left;
+    frameIndex++;
+    fraction = 0;
+  }
+  if (frameIndex >= lastIndex) setPlaying(false);
+  draw();
+  if (isPlaying) requestAnimationFrame(playStep);
+}
+
+element('play').onclick = () => {
+  if (!isPlaying && frameIndex >= lastIndex) {
+    frameIndex = firstIndex();
+    fraction = 0;
+  }
+  setPlaying(!isPlaying);
+};
+element('slider').oninput = () => {
+  frameIndex = +element('slider').value;
+  fraction = 0;
+  draw();
+};
+element('fog').onchange = draw;
+element('march').onchange = () => {
+  setLimits();
+  draw();
+};
+element('filter').onchange = () => {
+  showEvents();
+  draw();
+};
+eventList.onclick = chooseEvent;
+eventList.onkeydown = event => {
+  if (event.key === 'Enter') chooseEvent(event);
+};
+menCanvas.onclick = clickMen;
+mapCanvas.onpointermove = showTip;
+mapCanvas.onpointerleave = hideTip;
+addEventListener('resize', draw);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  paintGround();
+  draw();
+});
+
+showHead();
+showWarnings();
+paintGround();
+showEvents();
+setLimits();
+draw();
+</script>
+</body>
+</html>
