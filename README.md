@@ -11,7 +11,7 @@ the field, makes its own plan and gives its own orders, down to single units. Yo
 
 ## Install
 
-1. On GitHub, get `AdPortas-1.4.0.zip` under **Releases**. Unzip it somewhere, for example into Documents. Do not run it from inside the zip.
+1. Download the AdPortas zip from the [latest release](https://github.com/gogogadget1122/AdPortas/releases/latest). Unzip it somewhere, for example into Documents. Do not run it from inside the zip.
 2. Close the game and double-click **`Install.bat`**. If Windows warns about an unknown publisher, choose *More info*, then *Run anyway*.
    It finds the game, asks before it downloads the mod loader (BepInEx, 39 MB, from its official site), and adds the mod.
 3. Start the game once from Steam. This first start takes a few minutes and needs the internet.
