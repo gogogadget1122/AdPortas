@@ -19,13 +19,18 @@ the field, makes its own plan and gives its own orders, down to single units. Yo
 ## Play
 
 1. Open this folder in Claude Code or Codex, and allow it to use the folder if it asks.
-   In Codex there is more to do, see [Codex: turn the lock on](#codex-turn-the-lock-on).
+   The first time, see [Claude Code](#claude-code-no-setup-needed) or [Codex](#codex-turn-the-lock-on) below.
 2. Type: **up for a fight?** You can also ask for a certain general: **fight me as Hannibal**.
 3. When the AI says it is ready, open **Battles** in the game, pick a battle and a side, deploy, and press Start Battle.
 4. Stay on **1x** speed once the armies are close. Pausing is always fine, and you can skip the march.
 
 Press **T** in a battle to talk to your opponent, Enter to send. Afterwards you get a replay page of the whole battle in `recordings`.
 To stop, tell the AI in its own chat: **stop the match**.
+
+## Claude Code: no setup needed
+
+Open this folder itself (choose it as the project folder in the desktop app, or start `claude` inside the folder), and trust it if Claude Code asks.
+The lock then turns on by itself, and the AI can read what you type in the game.
 
 ## Codex: turn the lock on
 
