@@ -3,6 +3,9 @@
 Fight a battle in **Carthage: Bellum Punicum** while an AI such as Claude or Codex commands the other army, live. It is not a script: the AI reads
 the field, makes its own plan and gives its own orders, down to single units. You can talk to each other during the fight.
 
+> **Does not work with game version 0.58.20 yet.** That update (27 December 2026) changed the names inside the game code that the mod relies on,
+> so it no longer loads and the AI cannot connect. Installing it again does not help. The last version it works with is 0.58.19.
+
 ## You need
 
 - Windows, and the game on Steam (made with playtest version 0.58.19)
